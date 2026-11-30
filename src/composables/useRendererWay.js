@@ -99,6 +99,11 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
   const segmentEndIndices = new Uint32Array(segmentCount);
   const bush = new Flatbush(segmentCount, 16, Float32Array);
 
+  let projectedMinX = Infinity;
+  let projectedMinY = Infinity;
+  let projectedMaxX = -Infinity;
+  let projectedMaxY = -Infinity;
+
   let segment = 0;
   for (const indices of lines) {
     for (let i = 0; i < indices.length - 1; i++) {
@@ -117,6 +122,16 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
         Math.max(lng1, lng2),
         Math.max(lat1, lat2),
       );
+
+      const x1 = projectedPositions[2 * start];
+      const y1 = projectedPositions[2 * start + 1];
+      const x2 = projectedPositions[2 * end];
+      const y2 = projectedPositions[2 * end + 1];
+      projectedMinX = Math.min(projectedMinX, x1, x2);
+      projectedMinY = Math.min(projectedMinY, y1, y2);
+      projectedMaxX = Math.max(projectedMaxX, x1, x2);
+      projectedMaxY = Math.max(projectedMaxY, y1, y2);
+
       segment++;
     }
   }
@@ -131,31 +146,32 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
 
     const midX = (minX + maxX) / 2;
     const midY = (minY + maxY) / 2;
-    const quadrants = [
-      { indices: [], minX: minX, minY: minY, maxX: midX, maxY: midY },
-      { indices: [], minX: midX, minY: minY, maxX: maxX, maxY: midY },
-      { indices: [], minX: minX, minY: midY, maxX: midX, maxY: maxY },
-      { indices: [], minX: midX, minY: midY, maxX: maxX, maxY: maxY },
-    ];
+    const quadrants = [[], [], [], []];
 
     for (const segment of segmentIndices) {
       const start = segmentStartIndices[segment];
       const end = segmentEndIndices[segment];
-      const centerX = (positions[2 * start] + positions[2 * end]) / 2;
-      const centerY = (positions[2 * start + 1] + positions[2 * end + 1]) / 2;
+      const centerX = (projectedPositions[2 * start] + projectedPositions[2 * end]) / 2;
+      const centerY = (projectedPositions[2 * start + 1] + projectedPositions[2 * end + 1]) / 2;
       const quadrantIndex = (centerY >= midY ? 2 : 0) + (centerX >= midX ? 1 : 0);
-      quadrants[quadrantIndex].indices.push(segment);
+      quadrants[quadrantIndex].push(segment);
     }
 
-    for (const quadrant of quadrants) {
-      if (quadrant.indices.length === 0) {
+    for (const [quadrantIndex, quadrant] of quadrants.entries()) {
+      if (quadrant.length === 0) {
         continue;
       }
 
-      if (quadrant.indices.length >= MAX_SEGMENTS_PER_CHUNK) {
-        createChunks(quadrant.indices, quadrant.minX, quadrant.minY, quadrant.maxX, quadrant.maxY);
+      if (quadrant.length >= MAX_SEGMENTS_PER_CHUNK) {
+        createChunks(
+          quadrant,
+          quadrantIndex & 0x1 ? midX : minX,
+          quadrantIndex & 0x2 ? midY : minY,
+          quadrantIndex & 0x1 ? maxX : midX,
+          quadrantIndex & 0x2 ? maxY : midY,
+        );
       } else {
-        chunks.push(quadrant.indices);
+        chunks.push(quadrant);
       }
     }
   };
@@ -164,7 +180,11 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
   for (let segment = 0; segment < segmentCount; segment++) {
     segmentIndices[segment] = segment;
   }
-  createChunks(segmentIndices, bush.minX, bush.minY, bush.maxX, bush.maxY);
+
+  const chunkSize = Math.max(projectedMaxX - projectedMinX, projectedMaxY - projectedMinY);
+  const chunkMinX = (projectedMinX + projectedMaxX - chunkSize) / 2;
+  const chunkMinY = (projectedMinY + projectedMaxY - chunkSize) / 2;
+  createChunks(segmentIndices, chunkMinX, chunkMinY, chunkMinX + chunkSize, chunkMinY + chunkSize);
 
   return {
     chunks: chunks.map((segmentIndices) => {
