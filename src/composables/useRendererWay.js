@@ -9,7 +9,7 @@ import { LngLatBounds, MercatorCoordinate, Popup } from 'mapbox-gl';
 import simplify from 'simplify-js';
 
 const FLOATS_PER_SEGMENT = 8;
-const MAX_SEGMENTS_PER_CHUNK = 250_000;
+const MAX_SEGMENTS_PER_CHUNK = 100_000;
 const CORNERS = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
 const CORNERS_PER_TRIANGLE = CORNERS.length / 2;
 
@@ -68,28 +68,27 @@ const fragmentShader = `#version 300 es
 `;
 
 function createIndices(projectedPositions, start, end, tolerance) {
-  const vertices = [];
+  const points = [];
   for (let index = start; index < end; index++) {
-    vertices.push({
+    points.push({
       x: projectedPositions[2 * index],
       y: projectedPositions[2 * index + 1],
       index,
     });
   }
-  return simplify(vertices, tolerance, true).map(({ index }) => index);
+  return simplify(points, tolerance, true).map(({ index }) => index);
 }
 
 function createSegments(positions, projectedPositions, startIndices, zoom) {
   let segmentCount = 0;
 
   const lines = [];
-  const tolerance = 1 / (512 * 2 ** zoom);
   for (let startIndex = 0; startIndex < startIndices.length - 1; startIndex++) {
     const indices = createIndices(
       projectedPositions,
       startIndices[startIndex],
       startIndices[startIndex + 1],
-      tolerance,
+      1 / (512 * 2 ** zoom),
     );
     lines.push(indices);
     segmentCount += indices.length - 1;
@@ -97,7 +96,6 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
 
   const segmentStartIndices = new Uint32Array(segmentCount);
   const segmentEndIndices = new Uint32Array(segmentCount);
-  const bush = new Flatbush(segmentCount, 16, Float32Array);
 
   let projectedMinX = Infinity;
   let projectedMinY = Infinity;
@@ -112,17 +110,6 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
       segmentStartIndices[segment] = start;
       segmentEndIndices[segment] = end;
 
-      const lng1 = positions[2 * start];
-      const lat1 = positions[2 * start + 1];
-      const lng2 = positions[2 * end];
-      const lat2 = positions[2 * end + 1];
-      bush.add(
-        Math.min(lng1, lng2),
-        Math.min(lat1, lat2),
-        Math.max(lng1, lng2),
-        Math.max(lat1, lat2),
-      );
-
       const x1 = projectedPositions[2 * start];
       const y1 = projectedPositions[2 * start + 1];
       const x2 = projectedPositions[2 * end];
@@ -135,7 +122,6 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
       segment++;
     }
   }
-  bush.finish();
 
   const chunks = [];
   const createChunks = (segmentIndices, minX, minY, maxX, maxY) => {
@@ -153,7 +139,7 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
       const end = segmentEndIndices[segment];
       const centerX = (projectedPositions[2 * start] + projectedPositions[2 * end]) / 2;
       const centerY = (projectedPositions[2 * start + 1] + projectedPositions[2 * end + 1]) / 2;
-      const quadrantIndex = (centerY >= midY ? 2 : 0) + (centerX >= midX ? 1 : 0);
+      const quadrantIndex = (centerY >= midY ? 0x2 : 0x0) | (centerX >= midX ? 0x1 : 0x0);
       quadrants[quadrantIndex].push(segment);
     }
 
@@ -199,6 +185,15 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
         const start = segmentStartIndices[segment];
         const end = segmentEndIndices[segment];
 
+        const lng1 = positions[2 * start];
+        const lat1 = positions[2 * start + 1];
+        const lng2 = positions[2 * end];
+        const lat2 = positions[2 * end + 1];
+        minX = Math.min(minX, lng1, lng2);
+        minY = Math.min(minY, lat1, lat2);
+        maxX = Math.max(maxX, lng1, lng2);
+        maxY = Math.max(maxY, lat1, lat2);
+
         const x1 = projectedPositions[2 * start];
         const y1 = projectedPositions[2 * start + 1];
         const x2 = projectedPositions[2 * end];
@@ -216,15 +211,6 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
         segments[offset + 5] = highY2;
         segments[offset + 6] = x2 - highX2;
         segments[offset + 7] = y2 - highY2;
-
-        const lng1 = positions[2 * start];
-        const lat1 = positions[2 * start + 1];
-        const lng2 = positions[2 * end];
-        const lat2 = positions[2 * end + 1];
-        minX = Math.min(minX, lng1, lng2);
-        minY = Math.min(minY, lat1, lat2);
-        maxX = Math.max(maxX, lng1, lng2);
-        maxY = Math.max(maxY, lat1, lat2);
       }
       return {
         segments,
@@ -232,10 +218,6 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
         bounds: new LngLatBounds([minX, minY], [maxX, maxY]),
       };
     }),
-    segmentStartIndices,
-    segmentEndIndices,
-    bush,
-    bounds: new LngLatBounds([bush.minX, bush.minY], [bush.maxX, bush.maxY]),
     zoom,
   };
 }
@@ -245,13 +227,34 @@ function getLineWidth(zoom) {
 }
 
 function createLayer(id, name, color, positions, startIndices) {
+  const bush = new Flatbush(startIndices.length - 1, 16, Float32Array);
   const projectedPositions = new Float32Array(positions.length);
-  for (let i = 0; i < positions.length / 2; i++) {
-    const coordinates = [positions[2 * i], positions[2 * i + 1]];
-    const { x, y } = MercatorCoordinate.fromLngLat(coordinates);
-    projectedPositions[2 * i] = x;
-    projectedPositions[2 * i + 1] = y;
+
+  for (let startIndex = 0; startIndex < startIndices.length - 1; startIndex++) {
+    const start = startIndices[startIndex];
+    const end = startIndices[startIndex + 1];
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (let i = start; i < end; i++) {
+      const lng = positions[2 * i];
+      const lat = positions[2 * i + 1];
+      minX = Math.min(minX, lng);
+      minY = Math.min(minY, lat);
+      maxX = Math.max(maxX, lng);
+      maxY = Math.max(maxY, lat);
+
+      const { x, y } = MercatorCoordinate.fromLngLat([lng, lat]);
+      projectedPositions[2 * i] = x;
+      projectedPositions[2 * i + 1] = y;
+    }
+
+    bush.add(minX, minY, maxX, maxY);
   }
+  bush.finish();
 
   const lods = [7, 10, 22].map((zoom) =>
     createSegments(positions, projectedPositions, startIndices, zoom),
@@ -264,6 +267,7 @@ function createLayer(id, name, color, positions, startIndices) {
 
     name,
     lods,
+    bush,
     positions,
     startIndices,
 
@@ -320,8 +324,11 @@ function createLayer(id, name, color, positions, startIndices) {
     },
 
     render(gl, matrix) {
-      const lod = this.lod;
-      if (!intersects(this.map.getBounds(), lod.bounds)) {
+      const bounds = new LngLatBounds(
+        [this.bush.minX, this.bush.minY],
+        [this.bush.maxX, this.bush.maxY],
+      );
+      if (!intersects(this.map.getBounds(), bounds)) {
         return;
       }
 
@@ -357,7 +364,7 @@ function createLayer(id, name, color, positions, startIndices) {
         this.attributes.endLo,
       ];
 
-      for (const chunk of lod.chunks) {
+      for (const chunk of this.lod.chunks) {
         if (!intersects(this.map.getBounds(), chunk.bounds)) {
           continue;
         }
@@ -410,21 +417,23 @@ export function useRendererWay(map) {
 
     let nearest = null;
     for (const layer of layers.values()) {
-      const lod = layer.lod;
-      for (const candidate of lod.bush.search(
+      for (const candidate of layer.bush.search(
         northEast.lng,
         southWest.lat,
         southWest.lng,
         northEast.lat,
       )) {
-        const start = lod.segmentStartIndices[candidate];
-        const end = lod.segmentEndIndices[candidate];
-        const segment = lineString([
-          [layer.positions[2 * start], layer.positions[2 * start + 1]],
-          [layer.positions[2 * end], layer.positions[2 * end + 1]],
-        ]);
+        const start = layer.startIndices[candidate];
+        const end = layer.startIndices[candidate + 1];
+        const positions = [];
+        for (let i = start; i < end; i++) {
+          const lng = layer.positions[2 * i];
+          const lat = layer.positions[2 * i + 1];
+          positions.push([lng, lat]);
+        }
 
-        const coordinates = nearestPointOnLine(segment, pointCoordinates).geometry.coordinates;
+        const line = lineString(positions);
+        const coordinates = nearestPointOnLine(line, pointCoordinates).geometry.coordinates;
         const screenPoint = map.project(coordinates);
         const distance = Math.hypot(point.x - screenPoint.x, point.y - screenPoint.y);
         if (nearest == null || distance < nearest.distance) {

@@ -47,20 +47,19 @@ function createLayer(id, name, color, positions, metadata) {
   const bush = new Flatbush(vertexCount, 16, Float32Array);
 
   for (let i = 0; i < vertexCount; i++) {
-    const coordinates = [positions[2 * i], positions[2 * i + 1]];
-    const { x, y } = MercatorCoordinate.fromLngLat(coordinates);
+    const lng = positions[2 * i];
+    const lat = positions[2 * i + 1];
+    const { x, y } = MercatorCoordinate.fromLngLat([lng, lat]);
     const highX = Math.fround(x);
     const highY = Math.fround(y);
-
     positionBuffer[4 * i] = highX;
     positionBuffer[4 * i + 1] = highY;
     positionBuffer[4 * i + 2] = x - highX;
     positionBuffer[4 * i + 3] = y - highY;
-    bush.add(coordinates[0], coordinates[1]);
+
+    bush.add(lng, lat);
   }
   bush.finish();
-
-  const bounds = new LngLatBounds([bush.minX, bush.minY], [bush.maxX, bush.maxY]);
 
   return {
     id,
@@ -69,7 +68,6 @@ function createLayer(id, name, color, positions, metadata) {
 
     name,
     bush,
-    bounds,
     positions,
     metadata,
 
@@ -116,7 +114,11 @@ function createLayer(id, name, color, positions, metadata) {
     },
 
     render(gl, matrix) {
-      if (!intersects(this.map.getBounds(), this.bounds)) {
+      const bounds = new LngLatBounds(
+        [this.bush.minX, this.bush.minY],
+        [this.bush.maxX, this.bush.maxY],
+      );
+      if (!intersects(this.map.getBounds(), bounds)) {
         return;
       }
 
