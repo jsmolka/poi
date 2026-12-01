@@ -10,7 +10,7 @@ import simplify from 'simplify-js';
 
 const FLOATS_PER_SEGMENT = 8;
 const MIN_POLYLINE_LENGTH_PX = 0.25;
-const MAX_SEGMENTS_PER_CHUNK = 100_000;
+const MAX_SEGMENTS_PER_CHUNK = 250_000;
 const CORNERS = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
 const CORNERS_PER_TRIANGLE = CORNERS.length / 2;
 
