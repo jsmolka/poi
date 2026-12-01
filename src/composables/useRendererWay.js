@@ -97,8 +97,8 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
   const segmentStartIndices = new Uint32Array(segmentCount);
   const segmentEndIndices = new Uint32Array(segmentCount);
 
-  let projectedMinX = Infinity;
-  let projectedMinY = Infinity;
+  let projectedMinX = +Infinity;
+  let projectedMinY = +Infinity;
   let projectedMaxX = -Infinity;
   let projectedMaxY = -Infinity;
 
@@ -174,8 +174,8 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
 
   return {
     chunks: chunks.map((segmentIndices) => {
-      let minX = Infinity;
-      let minY = Infinity;
+      let minX = +Infinity;
+      let minY = +Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
 
@@ -234,8 +234,8 @@ function createLayer(id, name, color, positions, startIndices) {
     const start = startIndices[startIndex];
     const end = startIndices[startIndex + 1];
 
-    let minX = Infinity;
-    let minY = Infinity;
+    let minX = +Infinity;
+    let minY = +Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
 
