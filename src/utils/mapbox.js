@@ -1,6 +1,10 @@
 import { roundTo } from '@/utils/numeric';
 import toGeoJSON from '@mapbox/togeojson';
 
+export function getWorldSize(zoom) {
+  return 512 * 2 ** zoom;
+}
+
 export function gpxToGeoJson(data) {
   return toGeoJSON.gpx(new DOMParser().parseFromString(data, 'text/xml'));
 }

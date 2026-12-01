@@ -1,6 +1,6 @@
 ﻿import { createProgram } from '@/utils/gl';
 import { satelliteUrl } from '@/utils/googleMaps';
-import { intersects, lockTapZoom } from '@/utils/mapbox';
+import { getWorldSize, intersects, lockTapZoom } from '@/utils/mapbox';
 import { mapRange } from '@/utils/numeric';
 import { lineString } from '@turf/helpers';
 import { nearestPointOnLine } from '@turf/nearest-point-on-line';
@@ -9,6 +9,7 @@ import { LngLatBounds, MercatorCoordinate, Popup } from 'mapbox-gl';
 import simplify from 'simplify-js';
 
 const FLOATS_PER_SEGMENT = 8;
+const MIN_POLYLINE_LENGTH_PX = 0.25;
 const MAX_SEGMENTS_PER_CHUNK = 100_000;
 const CORNERS = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
 const CORNERS_PER_TRIANGLE = CORNERS.length / 2;
@@ -83,13 +84,24 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
   let segmentCount = 0;
 
   const lines = [];
+  const tolerance = 1 / getWorldSize(zoom);
+  const minLength = MIN_POLYLINE_LENGTH_PX / getWorldSize(zoom);
   for (let startIndex = 0; startIndex < startIndices.length - 1; startIndex++) {
     const indices = createIndices(
       projectedPositions,
       startIndices[startIndex],
       startIndices[startIndex + 1],
-      1 / (512 * 2 ** zoom),
+      tolerance,
     );
+
+    const start = indices[0];
+    const end = indices[indices.length - 1];
+    const deltaX = projectedPositions[2 * end] - projectedPositions[2 * start];
+    const deltaY = projectedPositions[2 * end + 1] - projectedPositions[2 * start + 1];
+    if (Math.hypot(deltaX, deltaY) < minLength) {
+      continue;
+    }
+
     lines.push(indices);
     segmentCount += indices.length - 1;
   }
