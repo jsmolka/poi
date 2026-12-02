@@ -136,6 +136,10 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
 
   const chunks = [];
   const createChunks = (segmentIndices, minX, minY, maxX, maxY) => {
+    if (segmentIndices.length === 0) {
+      return;
+    }
+
     if (segmentIndices.length < MAX_SEGMENTS_PER_CHUNK) {
       chunks.push(segmentIndices);
       return;
