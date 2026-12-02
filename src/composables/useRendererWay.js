@@ -267,11 +267,9 @@ function createLayer(id, name, color, positions, startIndices) {
   }
   bush.finish();
 
-  console.time('X');
   const lods = [7, 10, 22].map((zoom) =>
     createSegments(positions, projectedPositions, startIndices, zoom),
   );
-  console.timeEnd('X');
 
   return {
     id,
