@@ -85,23 +85,22 @@ function createSegments(positions, projectedPositions, startIndices, zoom) {
 
   const lines = [];
   const tolerance = 1 / getWorldSize(zoom);
-  const minLength = MIN_POLYLINE_LENGTH_PX / getWorldSize(zoom);
+  const minLengthSq = (MIN_POLYLINE_LENGTH_PX / getWorldSize(zoom)) ** 2;
   for (let startIndex = 0; startIndex < startIndices.length - 1; startIndex++) {
+    const start = startIndices[startIndex];
+    const end = startIndices[startIndex + 1] - 1;
+    const deltaX = projectedPositions[2 * end] - projectedPositions[2 * start];
+    const deltaY = projectedPositions[2 * end + 1] - projectedPositions[2 * start + 1];
+    if (deltaX ** 2 + deltaY ** 2 < minLengthSq) {
+      continue;
+    }
+
     const indices = createIndices(
       projectedPositions,
       startIndices[startIndex],
       startIndices[startIndex + 1],
       tolerance,
     );
-
-    const start = indices[0];
-    const end = indices[indices.length - 1];
-    const deltaX = projectedPositions[2 * end] - projectedPositions[2 * start];
-    const deltaY = projectedPositions[2 * end + 1] - projectedPositions[2 * start + 1];
-    if (Math.hypot(deltaX, deltaY) < minLength) {
-      continue;
-    }
-
     lines.push(indices);
     segmentCount += indices.length - 1;
   }
@@ -268,9 +267,11 @@ function createLayer(id, name, color, positions, startIndices) {
   }
   bush.finish();
 
+  console.time('X');
   const lods = [7, 10, 22].map((zoom) =>
     createSegments(positions, projectedPositions, startIndices, zoom),
   );
+  console.timeEnd('X');
 
   return {
     id,
